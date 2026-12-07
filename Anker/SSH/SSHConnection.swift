@@ -274,6 +274,20 @@ actor SSHConnection {
         switch host.authArt {
         case .passwort:
             return { .passwordBased(username: benutzer, password: geheimnis) }
+        case .geraet:
+            guard let schlüssel = GeraeteSchluessel.privat() else {
+                throw SSHVerbindungsFehler.schlüsselNichtLesbar
+            }
+            // Nur die rohen Bytes (`Data`, nebenläufigkeitssicher) wandern in
+            // die `@Sendable`-Closure, der Schlüssel wird darin neu gebaut --
+            // aus demselben Grund wie unten beim Schlüsseltext.
+            let roh = schlüssel.rawRepresentation
+            return {
+                if let schlüssel = try? Curve25519.Signing.PrivateKey(rawRepresentation: roh) {
+                    return .ed25519(username: benutzer, privateKey: schlüssel)
+                }
+                return .passwordBased(username: benutzer, password: "")
+            }
         case .schluessel:
             // Nur zur Probe parsen, damit ein kaputter Schlüssel sofort aussagekräftig
             // scheitert, statt erst beim Verbindungsaufbau mit einer rohen NIO-Meldung.

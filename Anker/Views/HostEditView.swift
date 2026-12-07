@@ -72,8 +72,14 @@ struct HostEditView: View {
                             .lineLimit(3...8)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                    case .geraet:
+                        Text("Meldet sich mit dem Schlüssel dieses Handys an. Den öffentlichen Teil findest du in der Serverliste unter „Dieses Handy“; er muss auf dem Server in authorized_keys stehen.")
+                            .font(Theme.captionFont)
+                            .foregroundStyle(Theme.textSecondary)
                     }
-                    if authArtGeändert {
+                    if host.authArt == .geraet {
+                        EmptyView()
+                    } else if authArtGeändert {
                         Text("Neue Anmeldeart -- bitte \(host.authArt == .passwort ? "das Passwort" : "den Schlüssel") eingeben.")
                             .font(Theme.captionFont)
                             .foregroundStyle(Theme.warning)
@@ -122,7 +128,7 @@ struct HostEditView: View {
                         .disabled(
                             host.name.isEmpty || host.adresse.isEmpty || host.benutzer.isEmpty
                                 || Int(portText) == nil
-                                || (authArtGeändert && geheimnis.isEmpty)
+                                || (authArtGeändert && host.authArt != .geraet && geheimnis.isEmpty)
                         )
                 }
             }

@@ -17,10 +17,31 @@ final class HostsStore {
 
     init() {
         laden()
-        if hosts.isEmpty {
-            hosts = Self.vorbelegung()
-            speichern()
+        vorbelegungErgänzen()
+    }
+
+    /// Bringt neue Vorbelegungen auch in eine schon eingerichtete App, ohne
+    /// etwas an vorhandenen Einträgen zu ändern. Jede Vorbelegung hat eine
+    /// feste ID und wird genau einmal angeboten: Was du danach löschst, kommt
+    /// nicht wieder. Gibt es schon einen Eintrag mit derselben Adresse und
+    /// demselben Startbefehl, wird keine Dublette angelegt.
+    private func vorbelegungErgänzen() {
+        let merkKey = "vorbelegteHostIDs"
+        var erledigt = Set(UserDefaults.standard.stringArray(forKey: merkKey) ?? [])
+        var geändert = false
+        for var vorlage in Self.vorbelegung() where !erledigt.contains(vorlage.id.uuidString) {
+            erledigt.insert(vorlage.id.uuidString)
+            let schonDa = hosts.contains {
+                $0.id == vorlage.id
+                    || ($0.adresse == vorlage.adresse && $0.startBefehl == vorlage.startBefehl)
+            }
+            if schonDa { continue }
+            vorlage.reihenfolge = (hosts.map(\.reihenfolge).max() ?? -1) + 1
+            hosts.append(vorlage)
+            geändert = true
         }
+        UserDefaults.standard.set(Array(erledigt), forKey: merkKey)
+        if geändert { speichern() }
     }
 
     // MARK: Lesen/Schreiben
@@ -42,7 +63,9 @@ final class HostsStore {
         host.reihenfolge = (hosts.map(\.reihenfolge).max() ?? -1) + 1
         hosts.append(host)
         speichern()
-        try? KeychainStore.speichern(geheimnis, für: host.id.uuidString)
+        if host.authArt != .geraet {
+            try? KeychainStore.speichern(geheimnis, für: host.id.uuidString)
+        }
     }
 
     func aktualisieren(_ host: Host, geheimnis: String?) {
@@ -70,27 +93,32 @@ final class HostsStore {
         speichern()
     }
 
-    /// Die zwei Server, die von Anfang an da sein sollen. Adresse/Benutzer
-    /// stimmen, das Passwort trägst du einmal in der App selbst nach — es
-    /// steht aus gutem Grund in keiner Quelldatei.
+    /// Die Server, die von Anfang an da sein sollen, alle mit dem
+    /// Handy-Schlüssel. Auf dem Nova-Server ein Eintrag je tmux-Sitzung, damit
+    /// jede Sitzung ihren eigenen Tab hat. Die IDs sind fest und dürfen sich
+    /// nie ändern (sonst käme ein gelöschter Eintrag zurück).
     private static func vorbelegung() -> [Host] {
-        [
+        let nova = "51.83.66.212"
+        func eintrag(_ id: String, _ name: String, _ adresse: String, _ befehl: String) -> Host {
             Host(
-                name: "earth",
-                adresse: "145.239.232.109",
+                id: UUID(uuidString: id)!,
+                name: name,
+                adresse: adresse,
                 benutzer: "root",
-                authArt: .passwort,
-                startBefehl: Host.tmuxStandardBefehl,
-                reihenfolge: 0
-            ),
-            Host(
-                name: "Nova",
-                adresse: "51.83.66.212",
-                benutzer: "root",
-                authArt: .passwort,
-                startBefehl: Host.tmuxStandardBefehl,
-                reihenfolge: 1
-            ),
+                authArt: .geraet,
+                startBefehl: befehl
+            )
+        }
+        return [
+            eintrag("A11CE000-0000-4000-8000-000000000001", "Nova · nova", nova, Host.tmuxBefehl("nova")),
+            eintrag("A11CE000-0000-4000-8000-000000000002", "Nova · folia", nova, Host.tmuxBefehl("folia")),
+            eintrag("A11CE000-0000-4000-8000-000000000003", "Nova · casino", nova, Host.tmuxBefehl("casino")),
+            eintrag("A11CE000-0000-4000-8000-000000000004", "Nova · afvd+", nova, Host.tmuxBefehl("afvd+")),
+            eintrag("A11CE000-0000-4000-8000-000000000005", "Nova · afcv", nova, Host.tmuxBefehl("afcv")),
+            eintrag("A11CE000-0000-4000-8000-000000000006", "Nova · afcv+", nova, Host.tmuxBefehl("afcv+")),
+            eintrag("A11CE000-0000-4000-8000-000000000007", "Nova · Shell", nova, ""),
+            eintrag("A11CE000-0000-4000-8000-000000000010", "earth", "145.239.232.109", Host.tmuxStandardBefehl),
+            eintrag("A11CE000-0000-4000-8000-000000000020", "CX33", "178.104.241.55", ""),
         ]
     }
 }

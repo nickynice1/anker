@@ -6,6 +6,10 @@ import Foundation
 enum AuthArt: String, Codable, CaseIterable, Identifiable {
     case passwort
     case schluessel
+    /// Der eigene Schlüssel dieses Handys (siehe `GeraeteSchluessel`). Kein
+    /// Geheimnis pro Host nötig: Der öffentliche Teil wird einmal auf den
+    /// Servern eingetragen, danach melden sich alle Hosts damit an.
+    case geraet
 
     var id: String { rawValue }
 
@@ -13,6 +17,7 @@ enum AuthArt: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .passwort: "Passwort"
         case .schluessel: "SSH-Schlüssel"
+        case .geraet: "Handy-Schlüssel"
         }
     }
 }
@@ -41,4 +46,10 @@ struct Host: Identifiable, Codable, Equatable, Hashable {
     /// anlegen falls noch keine läuft. Das ist der Normalfall, den Niklas
     /// wollte.
     static let tmuxStandardBefehl = "tmux attach -t main || tmux new -s main"
+
+    /// In eine bestimmte, schon laufende tmux-Sitzung springen. `=` heißt:
+    /// nur genau dieser Name -- ohne würde `-t afcv` auch `afcv+` treffen.
+    static func tmuxBefehl(_ sitzung: String) -> String {
+        "tmux attach -t '=\(sitzung)' || tmux new -s '\(sitzung)'"
+    }
 }
