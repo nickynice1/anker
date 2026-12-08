@@ -28,6 +28,7 @@ struct TerminalSessionView: View {
             kopfzeile
             TerminalViewRepresentable(verbindung: verbindung, istAktiv: istAktiv)
                 .background(Theme.terminalBackground)
+            tastenleiste
         }
         .background(Theme.terminalBackground)
         .task {
@@ -118,6 +119,46 @@ struct TerminalSessionView: View {
         .padding(.horizontal, Theme.cardPadding)
         .padding(.vertical, 10)
         .background(Theme.surface)
+    }
+
+    /// Feste Leiste mit den Tasten, die die iPhone-Tastatur nicht hat. Steht
+    /// immer unter dem Terminal, auch bei zugeklappter Tastatur, und ist
+    /// beschriftet statt nur mit Symbolen -- vor allem ⇧Tab, womit man in
+    /// Claude Code den Modus wechselt (z. B. aus dem Auto-Modus heraus).
+    /// Pfeile als normale Folgen (`ESC [ A`): tmux und Shells verstehen sie
+    /// in jedem Cursor-Modus.
+    private var tastenleiste: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                taste("Esc", [0x1b])
+                taste("Tab", [0x09])
+                taste("⇧Tab Modus", [0x1b, 0x5b, 0x5a], hervorheben: true)
+                taste("Strg+C", [0x03])
+                taste("←", [0x1b, 0x5b, 0x44])
+                taste("↑", [0x1b, 0x5b, 0x41])
+                taste("↓", [0x1b, 0x5b, 0x42])
+                taste("→", [0x1b, 0x5b, 0x43])
+                taste("Enter", [0x0d])
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+        }
+        .background(Theme.surface)
+    }
+
+    private func taste(_ titel: String, _ bytes: [UInt8], hervorheben: Bool = false) -> some View {
+        Button {
+            Task { await verbindung.rohSenden(bytes) }
+        } label: {
+            Text(titel)
+                .font(.system(.subheadline, design: .monospaced).weight(.medium))
+                .foregroundStyle(hervorheben ? Theme.accent : Theme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 44, minHeight: 36)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(titel)
     }
 
     private var erneutVerbindenKnopf: some View {
