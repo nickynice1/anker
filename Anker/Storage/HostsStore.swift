@@ -118,6 +118,8 @@ final class HostsStore {
             eintrag("A11CE000-0000-4000-8000-000000000006", "Nova · afcv+", nova, Host.tmuxBefehl("afcv+")),
             eintrag("A11CE000-0000-4000-8000-000000000008", "Nova · earth300", nova,
                     Host.tmuxBefehl("earth300") + " -c /root/earth300"),
+            eintrag("A11CE000-0000-4000-8000-000000000009", "Nova · playbook", nova,
+                    Host.tmuxBefehl("playbook") + " -c /root/playbook"),
             eintrag("A11CE000-0000-4000-8000-000000000007", "Nova · Shell", nova, ""),
             eintrag("A11CE000-0000-4000-8000-000000000010", "earth", "145.239.232.109", Host.tmuxStandardBefehl),
             eintrag("A11CE000-0000-4000-8000-000000000020", "CX33", "178.104.241.55", ""),
