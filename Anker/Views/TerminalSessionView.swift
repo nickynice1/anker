@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import Combine
+import SwiftTerm
 
 /// Eine Tab-Seite: Kopfzeile mit Status, darunter das Terminal selbst. Tippt
 /// man das Terminal an, geht die Tastatur auf und jedes Zeichen geht direkt
@@ -15,6 +17,9 @@ struct TerminalSessionView: View {
     /// existiere" zu verlassen.
     let istAktiv: Bool
     @Environment(\.scenePhase) private var szenenPhase
+    /// Verbindet die Tastenleiste mit genau diesem Terminal (Tastatur auf/zu,
+    /// eingerastetes Strg).
+    @State private var steuerung = TerminalSteuerung()
 
     /// Direkt von `verbindung.beobachtbar` gelesen, nicht mehr über einen
     /// `AsyncStream` beobachtet -- der wurde vorher GLEICHZEITIG von dieser
@@ -26,11 +31,25 @@ struct TerminalSessionView: View {
     var body: some View {
         VStack(spacing: 0) {
             kopfzeile
-            TerminalViewRepresentable(verbindung: verbindung, istAktiv: istAktiv)
+            TerminalViewRepresentable(verbindung: verbindung, istAktiv: istAktiv, steuerung: steuerung)
                 .background(Theme.terminalBackground)
             tastenleiste
         }
         .background(Theme.terminalBackground)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            steuerung.zustandLesen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            steuerung.zustandLesen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            steuerung.zustandLesen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .terminalViewControlModifierReset)) { meldung in
+            if let quelle = meldung.object as? SwiftTerm.TerminalView, quelle === steuerung.ansicht {
+                steuerung.strgZurück()
+            }
+        }
         .task {
             // Verbindet wird NICHT hier primär ausgelöst, sondern von der
             // allerersten echten Größenmeldung aus `TerminalViewRepresentable`
@@ -89,21 +108,6 @@ struct TerminalSessionView: View {
                 }
             }
             Button {
-                // `resignFirstResponder` über die View selbst würde nur dann
-                // wirken, wenn SIE gerade First Responder ist -- bei einem
-                // Tap irgendwo daneben (z. B. genau hier auf den Button) kann
-                // das nicht mehr stimmen. Der app-weite Umweg über `nil` als
-                // Ziel lässt UIKit selbst den echten First Responder finden
-                // und fragen, unabhängig davon, welche View das gerade ist.
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            } label: {
-                Image(systemName: "keyboard.chevron.compact.down")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .accessibilityLabel("Tastatur einklappen")
-
-            Button {
                 // Tmux-Standardkombination zum Trennen: erst die Präfixtaste
                 // (Strg+B), danach „d" -- genau was man sonst von Hand tippen
                 // würde, nur als ein Antippen. Läuft außerhalb von tmux in die
@@ -127,23 +131,69 @@ struct TerminalSessionView: View {
     /// Claude Code den Modus wechselt (z. B. aus dem Auto-Modus heraus).
     /// Pfeile als normale Folgen (`ESC [ A`): tmux und Shells verstehen sie
     /// in jedem Cursor-Modus.
+    ///
+    /// Das ist die EINZIGE Leiste: SwiftTerms eigene Zubehörleiste über der
+    /// Tastatur ist abgeschaltet (siehe `TerminalViewRepresentable`). Rechts
+    /// steht fest, also nicht mit weggescrollt, der Knopf zum Zu- und
+    /// Aufklappen der Tastatur. Er klappt die Tastatur wirklich ganz zu.
     private var tastenleiste: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                taste("Esc", [0x1b])
-                taste("Tab", [0x09])
-                taste("⇧Tab Modus", [0x1b, 0x5b, 0x5a], hervorheben: true)
-                taste("Strg+C", [0x03])
-                taste("←", [0x1b, 0x5b, 0x44])
-                taste("↑", [0x1b, 0x5b, 0x41])
-                taste("↓", [0x1b, 0x5b, 0x42])
-                taste("→", [0x1b, 0x5b, 0x43])
-                taste("Enter", [0x0d])
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    taste("Esc", [0x1b])
+                    taste("Tab", [0x09])
+                    taste("⇧Tab Modus", [0x1b, 0x5b, 0x5a], hervorheben: true)
+                    taste("Strg+C", [0x03])
+                    strgTaste
+                    taste("←", [0x1b, 0x5b, 0x44])
+                    taste("↑", [0x1b, 0x5b, 0x41])
+                    taste("↓", [0x1b, 0x5b, 0x42])
+                    taste("→", [0x1b, 0x5b, 0x43])
+                    taste("Enter", [0x0d])
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            Rectangle()
+                .fill(Theme.surfaceRaised)
+                .frame(width: 1, height: 28)
+            tastaturKnopf
+                .padding(.horizontal, 8)
         }
         .background(Theme.surface)
+    }
+
+    /// Eingerastetes Strg für Kombinationen, die nicht als eigene Taste in
+    /// der Leiste stehen (Strg+B für tmux, Strg+R, Strg+D …): antippen, dann
+    /// den Buchstaben auf der Tastatur. Springt danach von selbst zurück.
+    private var strgTaste: some View {
+        Button {
+            steuerung.strgUmschalten()
+        } label: {
+            Text("Strg")
+                .font(.system(.subheadline, design: .monospaced).weight(.medium))
+                .foregroundStyle(steuerung.strgAktiv ? Theme.terminalBackground : Theme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 44, minHeight: 36)
+                .background(steuerung.strgAktiv ? Theme.accent : Theme.surfaceRaised,
+                            in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(steuerung.strgAktiv ? "Strg eingerastet" : "Strg")
+    }
+
+    private var tastaturKnopf: some View {
+        Button {
+            steuerung.tastaturUmschalten()
+        } label: {
+            Image(systemName: steuerung.tastaturOffen ? "keyboard.chevron.compact.down" : "keyboard")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(minWidth: 44, minHeight: 36)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(steuerung.tastaturOffen ? "Tastatur zuklappen" : "Tastatur öffnen")
     }
 
     private func taste(_ titel: String, _ bytes: [UInt8], hervorheben: Bool = false) -> some View {

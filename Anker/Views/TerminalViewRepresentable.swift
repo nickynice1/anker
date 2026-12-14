@@ -16,6 +16,8 @@ struct TerminalViewRepresentable: UIViewRepresentable {
     /// aufgebaut (siehe `TerminalTabsView`), darum darf nur der sichtbare die
     /// Tastatur halten -- sonst tippt man blind in einen Tab im Hintergrund.
     let istAktiv: Bool
+    /// Verbindung zur eigenen Tastenleiste unter dem Terminal.
+    let steuerung: TerminalSteuerung
 
     func makeUIView(context: Context) -> SwiftTerm.TerminalView {
         let ansicht = SwiftTerm.TerminalView(frame: .zero)
@@ -31,6 +33,15 @@ struct TerminalViewRepresentable: UIViewRepresentable {
         ansicht.autocorrectionType = .no
         ansicht.smartQuotesType = .no
         ansicht.smartDashesType = .no
+        // SwiftTerms eingebaute Leiste über der Tastatur (esc, ctrl, ~ | / -,
+        // Pfeile, Hand, Tastatur) abschalten: Sie doppelte unsere eigene
+        // Tastenleiste, und ihr Tastaturknopf schloss die Tastatur nicht,
+        // sondern schaltete nur auf SwiftTerms Ersatztastatur um -- darum
+        // ging die Tastatur nie ganz zu. Alles Nötige (inkl. Strg und
+        // Tastatur zu/auf) steckt jetzt in der Leiste in `TerminalSessionView`.
+        ansicht.inputAccessoryView = nil
+        ansicht.inputView = nil
+        steuerung.ansicht = ansicht
         context.coordinator.verbindung = verbindung
         context.coordinator.ansicht = ansicht
         context.coordinator.anAusgabeHängen()
@@ -56,8 +67,12 @@ struct TerminalViewRepresentable: UIViewRepresentable {
         if istAktiv {
             ansicht.becomeFirstResponder()
         } else {
+            ansicht.controlModifier = false
             ansicht.resignFirstResponder()
         }
+        // Nicht mitten im SwiftUI-Aktualisieren beobachteten Zustand ändern.
+        let steuerung = steuerung
+        Task { @MainActor in steuerung.zustandLesen() }
     }
 
     func makeCoordinator() -> Koordinator { Koordinator() }
