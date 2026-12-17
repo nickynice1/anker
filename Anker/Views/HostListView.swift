@@ -2,9 +2,14 @@ import SwiftUI
 
 /// Die gespeicherten Server als Liste. Antippen öffnet den Server in einem
 /// neuen Tab (über `onÖffnen`), der Bearbeiten-Knopf führt zum Formular.
+/// Ein Server mit festen tmux-Einträgen (Nova) erscheint als eine Zeile, die
+/// zuerst zur Sitzungsübersicht führt; seine Einzeleinträge stehen unten
+/// eingeklappt und bleiben bearbeitbar.
 struct HostListView: View {
     @Bindable var hosts: HostsStore
-    var onÖffnen: (Host) -> Void
+    /// Host zum Öffnen, dazu (bei Einträgen aus der Übersicht) der Eintrag,
+    /// dessen Geheimnis gilt.
+    var onÖffnen: (Host, Host?) -> Void
 
     @Environment(\.dismiss) private var schließen
     @State private var bearbeiteterHost: Host?
@@ -45,17 +50,50 @@ struct HostListView: View {
                 }
 
                 Section("Server") {
-                ForEach(hosts.hosts.sorted(by: { $0.reihenfolge < $1.reihenfolge })) { host in
-                    HostZeile(host: host) {
-                        onÖffnen(host)
-                    } bearbeiten: {
-                        bearbeiteterHost = host
+                    ForEach(hosts.tmuxServer, id: \.self) { adresse in
+                        NavigationLink {
+                            NovaUebersichtView(hosts: hosts, adresse: adresse, öffnen: onÖffnen)
+                        } label: {
+                            TmuxServerZeile(name: hosts.anzeigename(für: adresse), adresse: adresse)
+                        }
+                        .listRowBackground(Theme.surface)
+                    }
+                    let sichtbar = hosts.sortiert.filter { !hosts.vonÜbersichtErsetzt($0) }
+                    ForEach(sichtbar) { host in
+                        HostZeile(host: host) {
+                            onÖffnen(host, nil)
+                        } bearbeiten: {
+                            bearbeiteterHost = host
+                        }
+                    }
+                    .onDelete { indexSet in
+                        for index in indexSet { hosts.entfernen(sichtbar[index]) }
+                    }
+                    .onMove { quellen, ziel in
+                        hosts.verschieben(sichtbar: sichtbar, von: quellen, nach: ziel)
                     }
                 }
-                .onDelete { indexSet in
-                    for index in indexSet { hosts.entfernen(hosts.hosts[index]) }
-                }
-                .onMove(perform: hosts.verschieben)
+
+                let ausgeblendet = hosts.sortiert.filter { hosts.vonÜbersichtErsetzt($0) }
+                if !ausgeblendet.isEmpty {
+                    Section {
+                        DisclosureGroup("Feste Sitzungseinträge (\(ausgeblendet.count))") {
+                            ForEach(ausgeblendet) { host in
+                                HostZeile(host: host) {
+                                    onÖffnen(host, nil)
+                                } bearbeiten: {
+                                    bearbeiteterHost = host
+                                }
+                            }
+                            .onDelete { indexSet in
+                                for index in indexSet { hosts.entfernen(ausgeblendet[index]) }
+                            }
+                        }
+                        .tint(Theme.textSecondary)
+                        .listRowBackground(Theme.surface)
+                    } footer: {
+                        Text("Diese Einträge öffnest du normalerweise über die Sitzungsübersicht. Hier nur zum Bearbeiten.")
+                    }
                 }
             }
             .onAppear { öffentlicherSchlüssel = GeraeteSchluessel.öffentlicheZeile() }

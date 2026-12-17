@@ -50,6 +50,29 @@ struct Host: Identifiable, Codable, Equatable, Hashable {
     /// In eine bestimmte, schon laufende tmux-Sitzung springen. `=` heißt:
     /// nur genau dieser Name -- ohne würde `-t afcv` auch `afcv+` treffen.
     static func tmuxBefehl(_ sitzung: String) -> String {
-        "tmux attach -t '=\(sitzung)' || tmux new -s '\(sitzung)'"
+        let n = shellSicher(sitzung)
+        return "tmux attach -t '=\(n)' || tmux new -s '\(n)'"
+    }
+
+    /// Neue Sitzung anlegen oder, falls es sie schon gibt, hineinspringen.
+    static func tmuxNeuBefehl(_ sitzung: String) -> String {
+        "tmux new -A -s '\(shellSicher(sitzung))'"
+    }
+
+    /// Für den Einsatz zwischen einfachen Anführungszeichen. Bei normalen
+    /// Namen ändert sich nichts -- wichtig, weil `HostsStore` Dubletten über
+    /// den genauen Befehlstext erkennt.
+    static func shellSicher(_ text: String) -> String {
+        text.replacingOccurrences(of: "'", with: "'\\''")
+    }
+
+    /// Ob dieser Eintrag in eine bestimmte tmux-Sitzung springt (die festen
+    /// Nova-Vorbelegungen) -- und wenn ja, in welche.
+    var tmuxSitzung: String? {
+        let anfang = "tmux attach -t '="
+        guard startBefehl.hasPrefix(anfang) else { return nil }
+        let rest = startBefehl.dropFirst(anfang.count)
+        guard let ende = rest.firstIndex(of: "'") else { return nil }
+        return String(rest[..<ende])
     }
 }

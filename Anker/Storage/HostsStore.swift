@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CryptoKit
 
 /// Hält die Host-Liste im Speicher und auf der Platte (als JSON, ohne
 /// Geheimnisse) und reicht Passwort/Schlüssel getrennt an den Schlüsselbund
@@ -91,6 +92,86 @@ final class HostsStore {
         hosts.move(fromOffsets: quellen, toOffset: ziel)
         for (i, _) in hosts.enumerated() { hosts[i].reihenfolge = i }
         speichern()
+    }
+
+    /// Wie `verschieben(von:nach:)`, aber für eine gefilterte Liste (die
+    /// Startseite blendet die einzelnen tmux-Einträge aus). Die ausgeblendeten
+    /// Einträge rücken nach vorn -- sie stecken in der Übersichtszeile, die
+    /// ohnehin oben steht.
+    func verschieben(sichtbar: [Host], von quellen: IndexSet, nach ziel: Int) {
+        var neu = sichtbar
+        neu.move(fromOffsets: quellen, toOffset: ziel)
+        let sichtbarIDs = Set(sichtbar.map(\.id))
+        let rest = hosts.filter { !sichtbarIDs.contains($0.id) }.sorted { $0.reihenfolge < $1.reihenfolge }
+        var rang: [UUID: Int] = [:]
+        for (i, host) in (rest + neu).enumerated() { rang[host.id] = i }
+        for i in hosts.indices { hosts[i].reihenfolge = rang[hosts[i].id] ?? i }
+        speichern()
+    }
+
+    // MARK: Sitzungsübersicht
+
+    var sortiert: [Host] { hosts.sorted { $0.reihenfolge < $1.reihenfolge } }
+
+    /// Server mit festen tmux-Einträgen (`tmux attach -t '=…'`), also Nova.
+    /// Für jeden davon gibt es oben eine Zeile, die zur Sitzungsübersicht führt.
+    var tmuxServer: [String] {
+        var gesehen = Set<String>()
+        return sortiert.compactMap { host in
+            guard host.tmuxSitzung != nil, gesehen.insert(host.adresse).inserted else { return nil }
+            return host.adresse
+        }
+    }
+
+    /// In der Liste ausgeblendet, weil die Übersicht ihn ersetzt: feste
+    /// Sitzungseinträge und die leere Shell auf einem tmux-Server. Gelöscht
+    /// wird nichts (siehe UUID-Regel bei `vorbelegung()`).
+    func vonÜbersichtErsetzt(_ host: Host) -> Bool {
+        tmuxServer.contains(host.adresse) && (host.tmuxSitzung != nil || host.startBefehl.isEmpty)
+    }
+
+    /// Von diesem Eintrag übernimmt die Übersicht Benutzer, Port und
+    /// Anmeldung: am liebsten die leere Shell, sonst irgendein Eintrag dort.
+    func basisHost(für adresse: String) -> Host? {
+        let dort = sortiert.filter { $0.adresse == adresse }
+        return dort.first { $0.startBefehl.isEmpty } ?? dort.first
+    }
+
+    /// Kurzname des Servers für Überschriften: „Nova · Shell“ -> „Nova“.
+    func anzeigename(für adresse: String) -> String {
+        guard let basis = basisHost(für: adresse) else { return adresse }
+        if let ende = basis.name.range(of: " · ") {
+            return String(basis.name[..<ende.lowerBound])
+        }
+        return basis.name.isEmpty ? adresse : basis.name
+    }
+
+    /// Ein Tab-Eintrag für eine tmux-Sitzung. Gibt es schon einen festen
+    /// Eintrag dafür, wird der genommen (gleicher Tab wie bisher). Sonst ein
+    /// vorübergehender, nicht gespeicherter Eintrag mit einer aus dem Namen
+    /// berechneten ID -- so springt ein zweites Antippen in den offenen Tab.
+    func sitzungsHost(adresse: String, sitzung: String?, befehl: String) -> Host? {
+        if let sitzung,
+           let fest = sortiert.first(where: { $0.adresse == adresse && $0.tmuxSitzung == sitzung }) {
+            return fest
+        }
+        if sitzung == nil, let shell = sortiert.first(where: { $0.adresse == adresse && $0.startBefehl.isEmpty }) {
+            return shell
+        }
+        guard var host = basisHost(für: adresse) else { return nil }
+        let schlüssel = "\(adresse)|\(sitzung ?? "")"
+        host.id = Self.stabileID(schlüssel)
+        host.name = "\(anzeigename(für: adresse)) · \(sitzung ?? "Shell")"
+        host.startBefehl = befehl
+        return host
+    }
+
+    private static func stabileID(_ text: String) -> UUID {
+        var b = Array(SHA256.hash(data: Data(("anker-sitzung|" + text).utf8)).prefix(16))
+        b[6] = (b[6] & 0x0F) | 0x50  // Version 5 (namensbasiert)
+        b[8] = (b[8] & 0x3F) | 0x80
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                           b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 
     /// Die Server, die von Anfang an da sein sollen, alle mit dem

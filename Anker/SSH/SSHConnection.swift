@@ -261,12 +261,20 @@ actor SSHConnection {
     // MARK: Authentifizierung
 
     private func authentifizierung() throws -> @Sendable () -> SSHAuthenticationMethod {
+        try Self.authentifizierung(host: host, geheimnis: geheimnisQuelle())
+    }
+
+    /// Auch für die Sitzungsübersicht (`NovaUebersichtLader`), die ohne PTY
+    /// nur einen Befehl ausführt und sich genauso anmelden muss.
+    static func authentifizierung(
+        host: Host, geheimnis roh: String
+    ) throws -> @Sendable () -> SSHAuthenticationMethod {
         let benutzer = host.benutzer
         // `\r` (Windows-Zeilenenden, z. B. nach dem Kopieren aus manchen Apps)
         // und Leerraum am Rand lassen sowohl die Base64-Dekodierung eines
         // Schlüssels als auch, bei Passwörtern, eine unsichtbare Leerstelle
         // am Ende scheitern. Einmal hier bereinigen deckt beide Fälle ab.
-        let geheimnis = geheimnisQuelle()
+        let geheimnis = roh
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -344,7 +352,7 @@ actor SSHConnection {
         }
     }
 
-    private static func lesbarerFehler(_ fehler: Error) -> String {
+    static func lesbarerFehler(_ fehler: Error) -> String {
         // Eigene Fehler (z. B. SSHVerbindungsFehler) haben eine passende
         // Beschreibung -- die muss zuerst geprüft werden, sonst verdeckt die
         // folgende generische Textsuche sie immer.

@@ -34,8 +34,8 @@ struct TerminalTabsView: View {
         }
         .background(Theme.terminalBackground)
         .sheet(isPresented: $hostListeZeigen) {
-            HostListView(hosts: hosts) { host in
-                sitzungen.öffnen(host, hosts: hosts)
+            HostListView(hosts: hosts) { host, geheimnisVon in
+                sitzungen.öffnen(host, hosts: hosts, geheimnisVon: geheimnisVon)
                 hostListeZeigen = false
             }
         }
@@ -80,17 +80,33 @@ struct TerminalTabsView: View {
             if hosts.hosts.isEmpty {
                 leerAnsicht
             } else {
-                List {
-                    ForEach(hosts.hosts.sorted(by: { $0.reihenfolge < $1.reihenfolge })) { host in
-                        HostZeile(host: host) {
-                            sitzungen.öffnen(host, hosts: hosts)
-                        } bearbeiten: {
-                            bearbeiteterHost = host
+                NavigationStack {
+                    List {
+                        // Nova zuerst: führt zur Sitzungsübersicht (wie auf dem
+                        // NovaBook), statt einer Zeile je fester tmux-Sitzung.
+                        ForEach(hosts.tmuxServer, id: \.self) { adresse in
+                            NavigationLink {
+                                NovaUebersichtView(hosts: hosts, adresse: adresse) { host, geheimnisVon in
+                                    sitzungen.öffnen(host, hosts: hosts, geheimnisVon: geheimnisVon)
+                                }
+                            } label: {
+                                TmuxServerZeile(name: hosts.anzeigename(für: adresse), adresse: adresse)
+                            }
+                            .listRowBackground(Theme.surface)
+                        }
+                        ForEach(hosts.sortiert.filter { !hosts.vonÜbersichtErsetzt($0) }) { host in
+                            HostZeile(host: host) {
+                                sitzungen.öffnen(host, hosts: hosts)
+                            } bearbeiten: {
+                                bearbeiteterHost = host
+                            }
                         }
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Theme.terminalBackground)
+                    .toolbar(.hidden, for: .navigationBar)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
         }
         .background(Theme.terminalBackground)

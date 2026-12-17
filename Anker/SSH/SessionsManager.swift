@@ -13,13 +13,17 @@ final class SessionsManager {
     /// `hosts` wird gebraucht, um das Geheimnis bei JEDEM Verbindungsversuch
     /// frisch aus dem Schlüsselbund zu lesen (siehe `SSHConnection`s eigene
     /// Erklärung dazu), nicht nur einmal beim ersten Öffnen des Tabs.
-    func öffnen(_ host: Host, hosts: HostsStore) {
+    ///
+    /// `geheimnisVon`: Für vorübergehende Einträge aus der Sitzungsübersicht,
+    /// die selbst nichts im Schlüsselbund haben -- dann gilt das Geheimnis
+    /// des Eintrags, von dem sie abgeleitet sind.
+    func öffnen(_ host: Host, hosts: HostsStore, geheimnisVon: Host? = nil) {
         if let bestehende = offeneVerbindungen.first(where: { $0.host.id == host.id }) {
             ausgewählteID = bestehende.host.id
             return
         }
         let verbindung = SSHConnection(host: host, geheimnisQuelle: { [weak hosts] in
-            hosts?.geheimnis(für: host) ?? ""
+            hosts?.geheimnis(für: geheimnisVon ?? host) ?? ""
         })
         offeneVerbindungen.append(verbindung)
         ausgewählteID = host.id
