@@ -1,14 +1,24 @@
 import SwiftUI
 
-/// Die Leiste oben, eine Kachel je offener Verbindung, plus ein Knopf, um
-/// einen weiteren Host zu öffnen. Darunter wechselt der sichtbare Bereich
-/// zur ausgewählten Sitzung — alle anderen bleiben im Speicher und damit
-/// verbunden, nicht neu aufgebaut.
+/// Die Leiste oben: links die Startseite („Sitzungen“), dann eine Kachel je
+/// offener Verbindung, rechts der Knopf zur Serververwaltung. Darunter
+/// wechselt der sichtbare Bereich zur ausgewählten Sitzung -- alle anderen
+/// bleiben im Speicher und damit verbunden, nicht neu aufgebaut.
+///
+/// Startseite ist die Sitzungsübersicht von Nova (wie die Serverwahl auf dem
+/// NovaBook), ohne Umweg über eine Serverliste. Nur wenn es keinen Server mit
+/// festen tmux-Einträgen gibt (Erststart), steht dort die Serverliste.
 struct TerminalTabsView: View {
     @Bindable var sitzungen: SessionsManager
     @Bindable var hosts: HostsStore
     @State private var hostListeZeigen = false
     @State private var bearbeiteterHost: Host?
+
+    /// Startseite sichtbar: kein Tab offen oder bewusst „Sitzungen“ gewählt.
+    private var startseiteAktiv: Bool {
+        guard let id = sitzungen.ausgewählteID else { return true }
+        return !sitzungen.offeneVerbindungen.contains { $0.host.id == id }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +37,7 @@ struct TerminalTabsView: View {
                         .opacity(istAktiv ? 1 : 0)
                         .allowsHitTesting(istAktiv)
                 }
-                if sitzungen.offeneVerbindungen.isEmpty {
+                if startseiteAktiv {
                     startseite
                 }
             }
@@ -45,71 +55,70 @@ struct TerminalTabsView: View {
     }
 
     private var tabLeiste: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(sitzungen.offeneVerbindungen, id: \.host.id) { verbindung in
-                    TabKachel(
-                        verbindung: verbindung,
-                        istAktiv: sitzungen.ausgewählteID == verbindung.host.id
-                    ) {
-                        sitzungen.ausgewählteID = verbindung.host.id
-                    } schließen: {
-                        sitzungen.schließen(verbindung)
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if !sitzungen.offeneVerbindungen.isEmpty {
+                        StartKachel(istAktiv: startseiteAktiv) {
+                            sitzungen.ausgewählteID = nil
+                        }
+                    }
+                    ForEach(sitzungen.offeneVerbindungen, id: \.host.id) { verbindung in
+                        TabKachel(
+                            verbindung: verbindung,
+                            istAktiv: sitzungen.ausgewählteID == verbindung.host.id
+                        ) {
+                            sitzungen.ausgewählteID = verbindung.host.id
+                        } schließen: {
+                            sitzungen.schließen(verbindung)
+                        }
                     }
                 }
-
-                Button { hostListeZeigen = true } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 34, height: 34)
-                        .background(Theme.surfaceRaised, in: Circle())
-                }
+                .padding(.leading, Theme.cardPadding)
             }
-            .padding(.horizontal, Theme.cardPadding)
-            .padding(.vertical, 8)
+
+            // Übrige Server (earth, CX33 …) und die Verwaltung: unauffällig rechts.
+            Button { hostListeZeigen = true } label: {
+                Image(systemName: "server.rack")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.surfaceRaised, in: Circle())
+            }
+            .accessibilityLabel("Server")
+            .padding(.trailing, Theme.cardPadding)
         }
+        .padding(.vertical, 8)
         .background(Theme.surface)
     }
 
-    /// Die Startseite: alle gespeicherten Server auf einen Blick, unabhängig
-    /// davon ob schon ein Tab dafür offen ist. Antippen öffnet ihn direkt —
-    /// kein Umweg mehr über einen eigenen Knopf oder ein Sheet.
-    private var startseite: some View {
-        Group {
-            if hosts.hosts.isEmpty {
-                leerAnsicht
-            } else {
-                NavigationStack {
-                    List {
-                        // Nova zuerst: führt zur Sitzungsübersicht (wie auf dem
-                        // NovaBook), statt einer Zeile je fester tmux-Sitzung.
-                        ForEach(hosts.tmuxServer, id: \.self) { adresse in
-                            NavigationLink {
-                                NovaUebersichtView(hosts: hosts, adresse: adresse) { host, geheimnisVon in
-                                    sitzungen.öffnen(host, hosts: hosts, geheimnisVon: geheimnisVon)
-                                }
-                            } label: {
-                                TmuxServerZeile(name: hosts.anzeigename(für: adresse), adresse: adresse)
-                            }
-                            .listRowBackground(Theme.surface)
-                        }
-                        ForEach(hosts.sortiert.filter { !hosts.vonÜbersichtErsetzt($0) }) { host in
-                            HostZeile(host: host) {
-                                sitzungen.öffnen(host, hosts: hosts)
-                            } bearbeiten: {
-                                bearbeiteterHost = host
-                            }
-                        }
-                    }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .background(Theme.terminalBackground)
-                    .toolbar(.hidden, for: .navigationBar)
+    /// Die Startseite: auf Nova direkt die Sitzungsübersicht. Antippen einer
+    /// Sitzung öffnet einen Tab; über „Sitzungen“ oben geht es zurück.
+    @ViewBuilder private var startseite: some View {
+        if let adresse = hosts.tmuxServer.first {
+            NavigationStack {
+                NovaUebersichtView(hosts: hosts, adresse: adresse) { host, geheimnisVon in
+                    sitzungen.öffnen(host, hosts: hosts, geheimnisVon: geheimnisVon)
                 }
             }
+            .background(Theme.background)
+        } else if hosts.hosts.isEmpty {
+            leerAnsicht
+                .background(Theme.terminalBackground)
+        } else {
+            List {
+                ForEach(hosts.sortiert) { host in
+                    HostZeile(host: host) {
+                        sitzungen.öffnen(host, hosts: hosts)
+                    } bearbeiten: {
+                        bearbeiteterHost = host
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.terminalBackground)
         }
-        .background(Theme.terminalBackground)
     }
 
     private var leerAnsicht: some View {
@@ -128,6 +137,27 @@ struct TerminalTabsView: View {
     }
 }
 
+/// Die erste Kachel der Leiste: zurück zur Sitzungsübersicht.
+private struct StartKachel: View {
+    let istAktiv: Bool
+    let auswählen: () -> Void
+
+    var body: some View {
+        Button(action: auswählen) {
+            Image(systemName: "square.grid.2x2")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(istAktiv ? Theme.gold : Theme.textSecondary)
+                .frame(width: 34, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(istAktiv ? Theme.surfaceRaised : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sitzungen")
+    }
+}
+
 private struct TabKachel: View {
     let verbindung: SSHConnection
     let istAktiv: Bool
@@ -140,10 +170,21 @@ private struct TabKachel: View {
     /// Leser. Siehe `VerbindungsZustand` in SSHConnection.swift.
     private var zustand: ConnectionState { verbindung.beobachtbar.wert }
 
+    /// „Nova · afcv“ -> „afcv“: Der Server steht ohnehin fest, nur die
+    /// Sitzung zählt.
+    private var kurzname: String {
+        let name = verbindung.host.name
+        guard let trenner = name.range(of: " · ") else { return name }
+        return String(name[trenner.upperBound...])
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(zustand.farbe).frame(width: 7, height: 7)
-            Text(verbindung.host.name)
+            if let sitzung = verbindung.host.tmuxSitzung {
+                SitzungsLogo(name: sitzung, größe: 18)
+            }
+            Text(kurzname)
                 .font(Theme.bodyFont.weight(istAktiv ? .semibold : .regular))
                 .lineLimit(1)
             Button(action: schließen) {

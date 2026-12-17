@@ -86,7 +86,7 @@ struct NovaUebersichtView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("\(servername)-Sitzungen")
+        .navigationTitle("Sitzungen")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
